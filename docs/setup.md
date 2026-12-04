@@ -322,6 +322,14 @@ If you want to inspect where a comment stopped, the Postgres tables tell you: `W
 
 ## Local development
 
+### One command: `npm run local:up`
+
+On Linux or macOS with Docker and [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) installed, `npm run local:up` does everything below in one go: it creates `.env` with random secrets on the first run, starts Postgres and Redis (host ports 55432 and 56379), applies the migrations, opens a free Cloudflare quick tunnel and writes its URL into `NEXTAUTH_URL`, builds and starts the web app, starts the worker and the cron scheduler, and prints the URLs to paste into Meta. `npm run local:down` stops it all and keeps the data. Logs are in `.local/logs/`.
+
+With `RESEND_API_KEY` empty and `LOCAL_MAGIC_LINK_CONSOLE=true` (the generated `.env` has both), sign-in links are printed to the web log instead of emailed; `npm run local:login-link` shows the latest one. The quick tunnel's URL changes on every start, so the Meta webhook and redirect have to be updated each time, unless you set up a named tunnel. A full walkthrough, in Portuguese, is in [aoracaodemulheres.md](aoracaodemulheres.md).
+
+### By hand
+
 You need Postgres and Redis. The included `docker-compose.yml` starts both:
 
 ```bash

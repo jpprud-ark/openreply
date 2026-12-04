@@ -43,3 +43,6 @@ next-env.d.ts
 
 /app/generated/prisma
 .gstack/
+
+# local run (scripts/local-up.sh): logs, pids, screenshots
+/.local/
