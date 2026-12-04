@@ -210,6 +210,11 @@ model Automation {
   openingDmMessage     String?
   openingDmButtonLabel String?
   linkButtonLabel      String?
+  // Optional image sent as its own attachment right after the reveal
+  // (dmMessage), in the conversation the button tap or the inbound DM opened.
+  // An absolute https URL, or a path such as /devocionais/elevacao.png that is
+  // resolved against NEXTAUTH_URL when the image is sent. Meta only.
+  dmImageUrl           String?
   requireFollow           Boolean @default(false)
   followPromptMessage     String?
   followPromptButtonLabel String?
@@ -263,6 +268,11 @@ model DmLog {
   publicReplyDeliveryUnconfirmed Boolean @default(false)
   publicReplySentAt DateTime?
   publicReplyError  String?
+
+  // Outcome of the campaign's optional image (Automation.dmImageUrl), sent
+  // after the reveal. Best-effort: a failed image never fails the DM itself.
+  imageSentAt DateTime?
+  imageError  String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -468,5 +468,8 @@
   "{name} Campaign Report": "{name} 活動報表",
   "{type} post": "{type} 貼文",
   "”": "」",
-  "← Campaigns": "← 返回活動列表"
+  "← Campaigns": "← 返回活動列表",
+  "Image after the message (optional)": "訊息後的圖片（選填）",
+  "Sent as a photo right after the message, once the person has tapped a button or sent you a DM. Use a public https URL, or a path on this app such as /devocionais/elevacao.png. Direct Meta connections only.": "在對方點擊按鈕或傳私訊給你之後，緊接著訊息以照片傳送。請使用公開的 https 網址，或本應用程式的路徑，例如 /devocionais/elevacao.png。僅適用於直接連接 Meta 的帳號。",
+  "Then this image": "接著是這張圖片"
 }

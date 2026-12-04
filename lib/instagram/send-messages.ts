@@ -216,6 +216,38 @@ export async function sendDirectMessage({
   return sendZernioMessage({ context, recipientId: userId, text: message });
 }
 
+/** Raised when the connection's provider cannot send image attachments. */
+export class ImageAttachmentUnsupportedError extends Error {
+  constructor(provider: string) {
+    super(
+      `Image attachments are not supported for ${provider} connections; only the text was sent`
+    );
+    this.name = "ImageAttachmentUnsupportedError";
+  }
+}
+
+/**
+ * Send an image attachment as a direct message. Direct Meta connections only:
+ * both Instagram Login and Unified login tokens work, through the Graph host
+ * that matches the token. Zernio has no image send in OpenReply, so it throws
+ * ImageAttachmentUnsupportedError without calling the provider.
+ */
+export async function sendDirectImage({
+  context,
+  instagramAccountId,
+  userId,
+  imageUrl,
+}: {
+  context: InstagramContext;
+  instagramAccountId: string;
+  userId: string;
+  imageUrl: string;
+}) {
+  if (context.provider === "META")
+    return meta.sendDirectImage(context, instagramAccountId, userId, imageUrl);
+  throw new ImageAttachmentUnsupportedError(context.provider);
+}
+
 export async function sendDirectMessageWithLinkButton({
   context,
   instagramAccountId,
