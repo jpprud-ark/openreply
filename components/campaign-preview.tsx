@@ -32,6 +32,8 @@ interface CampaignPreviewProps {
   openingDmMessage: string;
   openingDmButtonLabel: string;
   revealMessage: string;
+  // Optional image sent right after the reveal message.
+  revealImageUrl?: string;
   hasLink: boolean;
   linkButtonLabel: string;
   linkUrl?: string;
@@ -316,6 +318,7 @@ function DmScreen({
   openingDmMessage,
   openingDmButtonLabel,
   revealMessage,
+  revealImageUrl,
   hasLink,
   linkButtonLabel,
   hasSecondLink,
@@ -335,6 +338,7 @@ function DmScreen({
   openingDmMessage: string;
   openingDmButtonLabel: string;
   revealMessage: string;
+  revealImageUrl?: string;
   hasLink: boolean;
   linkButtonLabel: string;
   linkUrl?: string;
@@ -446,6 +450,17 @@ function DmScreen({
             </div>
           );
         })()}
+        {revealImageUrl && (
+          <div className="flex items-end gap-2">
+            <Avatar url={avatarUrl} size={24} />
+            <img
+              src={revealImageUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="max-h-56 max-w-[60%] rounded-2xl object-cover"
+            />
+          </div>
+        )}
         {followUpEnabled && (
           <>
             {followUpDelayMinutes > 0 && (
@@ -524,6 +539,7 @@ export default function CampaignPreview(props: CampaignPreviewProps) {
             openingDmMessage={props.openingDmMessage}
             openingDmButtonLabel={props.openingDmButtonLabel}
             revealMessage={props.revealMessage}
+            revealImageUrl={props.revealImageUrl}
             hasLink={props.hasLink}
             linkButtonLabel={props.linkButtonLabel}
             hasSecondLink={props.hasSecondLink}
@@ -546,6 +562,7 @@ export default function CampaignPreview(props: CampaignPreviewProps) {
             openingDmMessage=""
             openingDmButtonLabel=""
             revealMessage={props.revealMessage}
+            revealImageUrl={props.revealImageUrl}
             hasLink={props.hasLink}
             linkButtonLabel={props.linkButtonLabel}
             hasSecondLink={props.hasSecondLink}

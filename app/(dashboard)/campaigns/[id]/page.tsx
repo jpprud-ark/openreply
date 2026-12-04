@@ -29,6 +29,7 @@ interface Campaign {
   openingDmMessage: string | null;
   openingDmButtonLabel: string | null;
   linkButtonLabel: string | null;
+  dmImageUrl?: string | null;
   requireFollow: boolean;
   followPromptMessage: string | null;
   followPromptButtonLabel: string | null;
@@ -259,6 +260,16 @@ export default function CampaignDetailPage() {
               {campaign.trackedLinks?.[1]?.label || "Open link"}
             </FieldBox>
           )}
+          {campaign.dmImageUrl && (
+            <div className="space-y-1">
+              <p className="text-xs text-muted">{t("Then this image")}</p>
+              <div className="rounded border border-border bg-surface px-3 py-2">
+                <p className="select-all break-all font-mono text-xs text-foreground">
+                  {campaign.dmImageUrl}
+                </p>
+              </div>
+            </div>
+          )}
         </Summary>
 
         {hasLink && (
@@ -355,6 +366,7 @@ export default function CampaignDetailPage() {
             openingDmMessage={campaign.openingDmMessage ?? ""}
             openingDmButtonLabel={campaign.openingDmButtonLabel ?? ""}
             revealMessage={campaign.dmMessage}
+            revealImageUrl={campaign.dmImageUrl ?? undefined}
             hasLink={hasLink}
             linkButtonLabel={campaign.linkButtonLabel ?? "Open link"}
             linkUrl={

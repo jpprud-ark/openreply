@@ -468,5 +468,8 @@
   "{name} Campaign Report": "Informe de la campaña {name}",
   "{type} post": "Publicación {type}",
   "”": "”",
-  "← Campaigns": "← Campañas"
+  "← Campaigns": "← Campañas",
+  "Image after the message (optional)": "Imagen después del mensaje (opcional)",
+  "Sent as a photo right after the message, once the person has tapped a button or sent you a DM. Use a public https URL, or a path on this app such as /devocionais/elevacao.png. Direct Meta connections only.": "Se envía como foto justo después del mensaje, cuando la persona ya tocó un botón o te envió un DM. Usa una URL https pública o una ruta de esta app, como /devocionais/elevacao.png. Solo para conexiones directas con Meta.",
+  "Then this image": "Después, esta imagen"
 }

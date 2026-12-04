@@ -12,7 +12,12 @@
     "db:migrate": "prisma migrate deploy",
     "worker": "tsx worker/dm-worker.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "local:up": "bash scripts/local-up.sh",
+    "local:down": "bash scripts/local-down.sh",
+    "local:status": "bash scripts/local/status.sh",
+    "local:login-link": "bash scripts/local/login-link.sh",
+    "local:verify-token": "node scripts/local/env.mjs get WEBHOOK_VERIFY_TOKEN && echo"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.2",

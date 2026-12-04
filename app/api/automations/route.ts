@@ -15,6 +15,7 @@ import {
   syncCampaignLinks,
 } from "@/lib/campaigns/links";
 import { buildReportUrl, generateReportShareSlug } from "@/lib/reports/share";
+import { dmImageUrlSchema, normalizeDmImageUrl } from "@/lib/campaigns/dm-image";
 import {
   canManageWorkspace,
   getCurrentWorkspaceContext,
@@ -41,6 +42,8 @@ const createAutomationSchema = z
     openingDmMessage: z.string().max(1000).optional().nullable(),
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
     linkButtonLabel: z.string().max(20).optional().nullable(),
+    // Optional image sent after the reveal message. See lib/campaigns/dm-image.
+    dmImageUrl: dmImageUrlSchema,
     requireFollow: z.boolean().optional().default(false),
     followPromptMessage: z.string().max(1000).optional().nullable(),
     followPromptButtonLabel: z.string().max(20).optional().nullable(),
@@ -105,6 +108,8 @@ const updateAutomationSchema = z.object({
   openingDmMessage: z.string().max(1000).optional().nullable(),
   openingDmButtonLabel: z.string().max(64).optional().nullable(),
   linkButtonLabel: z.string().max(20).optional().nullable(),
+  // Empty string or null removes the image; undefined leaves it unchanged.
+  dmImageUrl: dmImageUrlSchema,
   requireFollow: z.boolean().optional(),
   followPromptMessage: z.string().max(1000).optional().nullable(),
   followPromptButtonLabel: z.string().max(20).optional().nullable(),
@@ -393,6 +398,7 @@ export async function POST(request: NextRequest) {
         ? parsed.data.openingDmButtonLabel || null
         : null,
       linkButtonLabel: parsed.data.linkButtonLabel || null,
+      dmImageUrl: normalizeDmImageUrl(parsed.data.dmImageUrl),
       requireFollow: parsed.data.requireFollow,
       followPromptMessage: parsed.data.requireFollow
         ? parsed.data.followPromptMessage || null
@@ -512,6 +518,9 @@ export async function PATCH(request: NextRequest) {
   // Keep dependent fields consistent: any-word clears keywords; a disabled
   // opening DM clears its message and button.
   if (automationData.matchAnyWord === true) automationData.keywords = [];
+  if (automationData.dmImageUrl !== undefined) {
+    automationData.dmImageUrl = normalizeDmImageUrl(automationData.dmImageUrl);
+  }
   if (automationData.openingDmEnabled === false) {
     automationData.openingDmMessage = null;
     automationData.openingDmButtonLabel = null;

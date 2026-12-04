@@ -9,6 +9,7 @@ const {
   mockSendDirectMessageWithButton,
   mockSendDirectMessage,
   mockSendDirectMessageWithLinkButton,
+  mockSendDirectImage,
   mockDecryptToken,
   mockMatchKeywords,
   mockReserveDMSlot,
@@ -50,6 +51,7 @@ const {
   mockSendDirectMessageWithButton: vi.fn(),
   mockSendDirectMessage: vi.fn(),
   mockSendDirectMessageWithLinkButton: vi.fn(),
+  mockSendDirectImage: vi.fn(),
   mockDecryptToken: vi.fn(),
   mockMatchKeywords: vi.fn(),
   mockReserveDMSlot: vi.fn(),
@@ -75,6 +77,7 @@ vi.mock("@/lib/meta/client", () => ({
   sendDirectMessageWithButton: mockSendDirectMessageWithButton,
   sendDirectMessage: mockSendDirectMessage,
   sendDirectMessageWithLinkButton: mockSendDirectMessageWithLinkButton,
+  sendDirectImage: mockSendDirectImage,
   sendCommentReply: vi.fn(),
   MetaApiError: class MetaApiError extends Error {
     code: number;
@@ -304,6 +307,10 @@ beforeEach(() => {
   mockSendDirectMessageWithLinkButton.mockResolvedValue({
     recipient_id: "commenter_999",
     message_id: "msg_006",
+  });
+  mockSendDirectImage.mockResolvedValue({
+    recipient_id: "commenter_999",
+    message_id: "msg_007",
   });
   mockGetUserFollowStatus.mockResolvedValue(true);
 });
@@ -2166,4 +2173,247 @@ it("retains the public reply claim if sending succeeded but its log write failed
   await process({ ...createMockJob(), id: "next-poll" });
   expect(sendCommentReply).toHaveBeenCalledTimes(1);
   expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+});
+
+describe("DM Worker — campaign image after the reveal", () => {
+  const originalBaseUrl = process.env.NEXTAUTH_URL;
+  const imageAutomation = {
+    ...mockAutomation,
+    dmMessage: "Here is your prayer, {username}",
+    dmImageUrl: "/devocionais/elevacao.png",
+    dmTriggerEnabled: true,
+    requireFollow: true,
+    followPromptMessage: "Follow first",
+    followPromptButtonLabel: "I follow",
+    followUpEnabled: false,
+    followUpMessage: null,
+  };
+
+  function followCheckTap(payload = "followcheck:auto_789:open") {
+    return createMockPostbackJob({
+      instagramAccountId: "ig_456",
+      userId: "commenter_999",
+      payload,
+      mid: "mid_tap_1",
+    });
+  }
+
+  function dmJob() {
+    return {
+      name: "process-message",
+      data: {
+        instagramAccountId: "ig_456",
+        messageId: "mid_dm_1",
+        messageText: "amém",
+        senderId: "commenter_999",
+      },
+      id: "message_job_image",
+      attemptsMade: 0,
+    };
+  }
+
+  beforeEach(() => {
+    process.env.NEXTAUTH_URL = "https://tunnel.example.com";
+    mockPrisma.automation.findFirst.mockResolvedValue(imageAutomation);
+    mockPrisma.automation.findMany.mockResolvedValue([imageAutomation]);
+  });
+
+  afterEach(() => {
+    if (originalBaseUrl === undefined) delete process.env.NEXTAUTH_URL;
+    else process.env.NEXTAUTH_URL = originalBaseUrl;
+  });
+
+  it("sends the image right after the reveal when a follower taps the follow-gate button", async () => {
+    await getProcessor()(followCheckTap());
+
+    expect(mockSendDirectMessage).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "commenter_999",
+      "Here is your prayer, commenter_user"
+    );
+    // A path on the app is resolved against NEXTAUTH_URL at send time.
+    expect(mockSendDirectImage).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "commenter_999",
+      "https://tunnel.example.com/devocionais/elevacao.png"
+    );
+    expect(mockSendDirectImage.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mockSendDirectMessage.mock.invocationCallOrder[0]
+    );
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          status: "SENT",
+          imageSentAt: expect.any(Date),
+          imageError: null,
+        }),
+      })
+    );
+  });
+
+  it("sends no image while the follow gate still holds the reveal back", async () => {
+    mockGetUserFollowStatus.mockResolvedValue(false);
+
+    await getProcessor()(followCheckTap());
+
+    expect(mockSendDirectMessageWithButton).toHaveBeenCalled();
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockSendDirectImage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the reveal SENT and records the error when the image is refused", async () => {
+    mockSendDirectImage.mockRejectedValue(
+      new MetaApiError(100, undefined, undefined, "Invalid image URL")
+    );
+
+    await expect(getProcessor()(followCheckTap())).resolves.toBeUndefined();
+
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.postbackDelivery.delete).not.toHaveBeenCalled();
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          status: "SENT",
+          imageSentAt: null,
+          imageError: expect.stringContaining("Invalid image URL"),
+        }),
+      })
+    );
+  });
+
+  it("sends the image after the reveal on the DM keyword trigger (direct message or story reply)", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...imageAutomation, dmImageUrl: "https://cdn.example.com/oracao.png" },
+    ]);
+
+    await getProcessor()(dmJob());
+
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendDirectImage).toHaveBeenCalledWith(
+      META_AUTH,
+      "ig_456",
+      "commenter_999",
+      "https://cdn.example.com/oracao.png"
+    );
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          automationId_commentId: {
+            automationId: "auto_789",
+            commentId: "dm:mid_dm_1",
+          },
+        },
+        create: expect.objectContaining({
+          status: "SENT",
+          imageSentAt: expect.any(Date),
+        }),
+      })
+    );
+  });
+
+  it("uses the Unified login token for the image too", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      {
+        ...imageAutomation,
+        instagramAccount: {
+          ...imageAutomation.instagramAccount,
+          metaLogin: "UNIFIED",
+        },
+      },
+    ]);
+
+    await getProcessor()(dmJob());
+
+    expect(mockSendDirectImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessToken: "decrypted_token",
+        unifiedLogin: true,
+      }),
+      "ig_456",
+      "commenter_999",
+      "https://tunnel.example.com/devocionais/elevacao.png"
+    );
+  });
+
+  it("sends nothing extra for a campaign without an image", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...imageAutomation,
+      dmImageUrl: null,
+    });
+
+    await getProcessor()(followCheckTap());
+
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendDirectImage).not.toHaveBeenCalled();
+    const [{ create }] = mockPrisma.dmLog.upsert.mock.calls.at(-1)!;
+    expect(create).not.toHaveProperty("imageSentAt");
+    expect(create).not.toHaveProperty("imageError");
+  });
+
+  it("explains in DM Logs why a reveal sent as a private reply carries no image", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...imageAutomation, requireFollow: false },
+    ]);
+
+    await getProcessor()(createMockJob());
+
+    expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+    expect(mockSendDirectImage).not.toHaveBeenCalled();
+    expect(mockPrisma.dmLog.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "SENT",
+          imageSentAt: null,
+          imageError: expect.stringContaining("opening DM"),
+        }),
+      })
+    );
+  });
+
+  it("logs that Zernio connections cannot send the image and still delivers the text", async () => {
+    mockPrisma.zernioConnection.findUnique.mockResolvedValue({
+      apiKey: "encrypted",
+    });
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...imageAutomation,
+      requireFollow: false,
+      instagramAccount: {
+        ...imageAutomation.instagramAccount,
+        provider: "ZERNIO",
+        workspaceId: "workspace_123",
+        zernioAccountId: "remote",
+        accessToken: "",
+      },
+    });
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ data: { messageId: "sent" } }))
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await getProcessor()(followCheckTap("reveal:auto_789:open"));
+
+      // Only the reveal went to Zernio; the image never left the worker.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(mockSendDirectImage).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("Campaign image not sent"),
+        expect.stringContaining("not supported for ZERNIO")
+      );
+      expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            status: "SENT",
+            imageSentAt: null,
+            imageError: expect.stringContaining("not supported for ZERNIO"),
+          }),
+        })
+      );
+    } finally {
+      log.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });

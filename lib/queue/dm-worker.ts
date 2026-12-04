@@ -25,8 +25,10 @@ import {
   RateLimitError,
   TokenExpiredError,
   getUserFollowStatus,
+  ImageAttachmentUnsupportedError,
   resolveRecipientName,
   sendCommentReply,
+  sendDirectImage,
   sendDirectMessage,
   sendDirectMessageWithButton,
   sendDirectMessageWithLinkButton,
@@ -64,6 +66,8 @@ import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
+import { resolveDmImageUrl } from "@/lib/campaigns/dm-image";
+import { getBaseUrl } from "@/lib/env";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -212,6 +216,7 @@ function buildInlineLinkFallback(
 
 type RevealAutomation = {
   dmMessage: string;
+  dmImageUrl?: string | null;
   linkButtonLabel: string | null;
   trackedLinks: WorkerTrackedLink[];
   instagramAccount: { instagramId: string };
@@ -298,6 +303,73 @@ async function sendRevealDirectMessage({
   }
 }
 
+/** How the campaign's image went, in the shape DmLog stores it. */
+type RevealImageOutcome = { imageSentAt: Date | null; imageError: string | null };
+
+/**
+ * Send the campaign's optional image right after the reveal, in the same
+ * conversation: the button tap or the inbound DM that delivered the reveal
+ * opened Instagram's 24-hour messaging window, so a second message is allowed.
+ *
+ * Best-effort on purpose. The reveal text has already been delivered when this
+ * runs, so a failed image must not fail (and retry, and re-send) the reveal.
+ * The outcome is returned for DmLog instead. Returns null when the campaign
+ * has no image.
+ */
+async function deliverRevealImage({
+  accessToken,
+  automation,
+  userId,
+  context,
+}: {
+  accessToken: InstagramContext;
+  automation: RevealAutomation;
+  userId: string;
+  context: string;
+}): Promise<RevealImageOutcome | null> {
+  if (!automation.dmImageUrl?.trim()) return null;
+
+  const imageUrl = resolveDmImageUrl(automation.dmImageUrl, getBaseUrl());
+  if (!imageUrl) {
+    const imageError = `Invalid image URL: ${automation.dmImageUrl}`;
+    console.log(`[DM Worker] Campaign image not sent in ${context}:`, imageError);
+    return { imageSentAt: null, imageError };
+  }
+
+  try {
+    await sendDirectImage({
+      context: accessToken,
+      instagramAccountId: automation.instagramAccount.instagramId,
+      userId,
+      imageUrl,
+    });
+    return { imageSentAt: new Date(), imageError: null };
+  } catch (error) {
+    const imageError =
+      error instanceof ImageAttachmentUnsupportedError
+        ? error.message
+        : `Image not sent: ${formatError(error)}`;
+    console.log(`[DM Worker] Campaign image not sent in ${context}:`, imageError);
+    return { imageSentAt: null, imageError };
+  }
+}
+
+/**
+ * A campaign image cannot follow a reveal that went out as a comment's private
+ * reply: Instagram allows one private reply per comment, and the commenter has
+ * not opened a conversation yet. Recorded so DM Logs explains the missing
+ * image instead of leaving it silent.
+ */
+function imageSkippedOnPrivateReply(automation: {
+  dmImageUrl?: string | null;
+}): RevealImageOutcome | null {
+  if (!automation.dmImageUrl?.trim()) return null;
+  return {
+    imageSentAt: null,
+    imageError:
+      "Image not sent: the reveal went out as a comment's private reply, which allows one message. Turn on the opening DM so the image follows the button tap.",
+  };
+}
 
 function connectionScope(data: DmQueueJob) {
   return data.accountConnectionId ? { instagramAccountId: data.accountConnectionId } : {};
@@ -740,6 +812,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       continue;
     }
     let delivered = false;
+    let imageOutcome: RevealImageOutcome | null = null;
     try {
       if (useOpeningDm) {
         const openingText = renderMessageWithTracking({
@@ -775,6 +848,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           postId: mediaId,
         });
       } else if (automation.trackedLinks.length > 0) {
+        imageOutcome = imageSkippedOnPrivateReply(automation);
         // Try button template first; if Meta rejects it, fall back to inline links.
         const bodyText =
           renderMessageWithoutLink({
@@ -826,6 +900,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           }
         }
       } else {
+        imageOutcome = imageSkippedOnPrivateReply(automation);
         const dmMessage = renderMessageWithTracking({
           message: automation.dmMessage,
           commenterName,
@@ -854,6 +929,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           dmSentAt: new Date(),
           dmDeliveryUnconfirmed: false,
           errorMessage: null,
+          ...(imageOutcome ?? {}),
         },
       });
       // The account can still open conversations: start the refusal count again.
@@ -1285,16 +1361,26 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   }
 
   try {
+    let imageOutcome: RevealImageOutcome | null = null;
     const delivered = await sendPostbackOnce({
       operationId,
-      send: () =>
-        sendRevealDirectMessage({
+      send: async () => {
+        await sendRevealDirectMessage({
           accessToken: accessToken,
           automation: automation,
           userId: userId,
           commenterName: commenterName,
           context: "postback",
-        }),
+        });
+        // Inside the claim, so a repeated delivery of the same tap never
+        // sends the image twice either.
+        imageOutcome = await deliverRevealImage({
+          accessToken,
+          automation,
+          userId,
+          context: "postback",
+        });
+      },
     });
     if (!delivered) {
       await releaseWorkspaceDMReservation(
@@ -1342,8 +1428,14 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commentId: dedupeId,
         status: "SENT",
         dmSentAt: new Date(),
+        ...(imageOutcome ?? {}),
       },
-      update: { status: "SENT", dmSentAt: new Date(), errorMessage: null },
+      update: {
+        status: "SENT",
+        dmSentAt: new Date(),
+        errorMessage: null,
+        ...(imageOutcome ?? {}),
+      },
     });
   } catch (originalError) {
     const error = classifySendError(originalError);
@@ -1615,6 +1707,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       continue;
     }
 
+    let imageOutcome: RevealImageOutcome | null = null;
     try {
       if (sendFollowPrompt) {
         const promptText = renderMessageWithoutLink({
@@ -1637,6 +1730,12 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           automation: automation,
           userId: senderId,
           commenterName: commenterName,
+          context: "message trigger",
+        });
+        imageOutcome = await deliverRevealImage({
+          accessToken,
+          automation,
+          userId: senderId,
           context: "message trigger",
         });
 
@@ -1673,11 +1772,13 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           commenterName,
           status: "SENT",
           dmSentAt: new Date(),
+          ...(imageOutcome ?? {}),
         },
         update: {
           status: "SENT",
           dmSentAt: new Date(),
           errorMessage: null,
+          ...(imageOutcome ?? {}),
         },
       });
     } catch (error) {

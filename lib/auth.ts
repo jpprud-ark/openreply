@@ -5,6 +5,10 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/db/client";
 import { ensureWorkspaceForUser, getPrimaryWorkspace } from "@/lib/workspace";
 import { isEmailAllowedToSignIn } from "@/lib/env";
+import {
+  logMagicLinkToConsole,
+  shouldLogMagicLinkToConsole,
+} from "@/lib/auth-console-link";
 
 type AdapterPrismaClient = Parameters<typeof PrismaAdapter>[0];
 
@@ -26,8 +30,13 @@ export const authConfig = {
     smtpServer
       ? Nodemailer({ server: smtpServer, from: emailFrom })
       : Resend({
-          apiKey: process.env.RESEND_API_KEY ?? "missing-resend-api-key",
+          apiKey: process.env.RESEND_API_KEY || "missing-resend-api-key",
           from: emailFrom,
+          // Local copies with no email service print the link to the server
+          // log instead. Opt-in only; see lib/auth-console-link.ts.
+          ...(shouldLogMagicLinkToConsole()
+            ? { sendVerificationRequest: logMagicLinkToConsole }
+            : {}),
         }),
   ],
   callbacks: {

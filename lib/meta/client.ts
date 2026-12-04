@@ -449,6 +449,39 @@ export async function sendDirectMessage(
 }
 
 /**
+ * Send an image attachment to a user by their Instagram-scoped ID. Meta
+ * downloads the image from `imageUrl`, so it has to be publicly reachable over
+ * HTTPS. Like any non-private-reply message, it only goes through while the
+ * user's 24-hour messaging window is open.
+ */
+export async function sendDirectImage(
+  auth: MetaAuth,
+  instagramAccountId: string,
+  userId: string,
+  imageUrl: string
+): Promise<{ recipient_id: string; message_id: string }> {
+  const accessToken = tokenOf(auth);
+  const response = await fetch(
+    `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        recipient: { id: userId },
+        message: {
+          attachment: { type: "image", payload: { url: imageUrl } },
+        },
+      }),
+    }
+  );
+
+  return handleResponse(response);
+}
+
+/**
  * Send a direct message as a button template with up to 3 web_url buttons —
  * the reveal message plus tappable link buttons (cleaner than inline URLs).
  */
